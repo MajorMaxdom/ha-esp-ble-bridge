@@ -17,7 +17,7 @@ from state_store import ESPHOME_DIR
 
 log = getLogger(__name__)
 
-BRIDGE_FIRMWARE_VERSION = "2.2.1"
+BRIDGE_FIRMWARE_VERSION = "2.3.0"
 COMPONENTS_SRC = '/app/esphome_components'
 # Folder, inside /config/esphome, that the bundled ESPHome components are copied to.
 COMPONENTS_DIR_NAME = 'esp_ble_bridge_components'
@@ -33,6 +33,22 @@ PAIRING_SENSOR_NAME = 'Pairing'
 LIGHTS_PER_CONTROLLER_WARNING = 100
 # Lamp kinds with color LEDs (they may also have cold/warm white).
 COLOR_KINDS = ('rgbcw', 'rgbw', 'rgb')
+# Group numbers the app gives to the user's groups (0 is "All"; 193 and up are sensor and temporary groups).
+APP_GROUP_IDS = range(1, 193)
+
+
+def group_kind(kinds) -> str:
+    """The lamp kind whose controls suit a group of lamps of these kinds."""
+    kinds = set(kinds)
+    if len(kinds) == 1:
+        return kinds.pop()
+    if kinds & set(COLOR_KINDS):
+        return 'rgbcw' if kinds & {'rgbcw', 'cct'} else 'rgbw'
+    return 'cct' if 'cct' in kinds else 'dimmable'
+
+
+def light_kind(light: Dict) -> str:
+    return light.get('kind') or ('rgbcw' if light.get('supports_cwww') else 'rgbw')
 
 
 class Secret(str):
@@ -143,7 +159,7 @@ class ESPHomeConfigGenerator:
     def _light_entries(self, controller: Dict) -> List[Dict]:
         entries = []
         for light, entity_name in self.controller_lights(controller):
-            kind = light.get('kind') or ('rgbcw' if light.get('supports_cwww') else 'rgbw')
+            kind = light_kind(light)
             entry = {
                 'platform': 'fastcon',
                 'id': f"brmesh_light_{light['light_id']}",
@@ -157,7 +173,23 @@ class ESPHomeConfigGenerator:
             # With a transition ESPHome rewrites the light every loop, and every write is a BLE packet.
             entry.update(default_transition_length='0s', gamma_correct=1.0)
             entries.append(entry)
-        if len(entries) > 1 and self.br.settings.get('include_all_lights_entity', True):
+        single_lights = len(entries)
+        for group, members, entity_name in self.controller_groups(controller):
+            kind = group_kind(light_kind(light) for light in members)
+            entry = {
+                'platform': 'fastcon',
+                'id': f"brmesh_group_{group['group_id']}",
+                'name': entity_name,
+                'group_id': group['group_id'],
+                'light_ids': [light['light_id'] for light in members],
+                'light_type': kind,
+            }
+            if kind in COLOR_KINDS:
+                entry['supports_cwww'] = kind == 'rgbcw'
+                entry['color_interlock'] = all(light.get('color_interlock', True) for light in members)
+            entry.update(default_transition_length='0s', gamma_correct=1.0)
+            entries.append(entry)
+        if single_lights > 1 and self.br.settings.get('include_all_lights_entity', True):
             entries.append({
                 'platform': 'fastcon_broadcast_light',
                 'id': 'brmesh_all_lights',
@@ -218,6 +250,30 @@ class ESPHomeConfigGenerator:
                 name = f"{name} ({light['light_id']})"
             pairs.append((light, name))
         return pairs
+
+    def controller_groups(self, controller: Dict) -> List[Tuple[Dict, List[Dict], str]]:
+        """(group, its lights, entity name) for the BRMesh app's groups with lights on this controller.
+
+        The lamps store their group number themselves, so only groups from the app's export work.
+        """
+        pairs = self.controller_lights(controller)
+        lights = {light['light_id']: light for light, _ in pairs}
+        taken = {name.lower() for _, name in pairs} | {ALL_LIGHTS_NAME.lower()}
+        groups = []
+        for group in self.br.groups:
+            group_id = group.get('group_id')
+            members = [lights[i] for i in sorted(set(group.get('light_ids') or [])) if i in lights]
+            if group_id not in APP_GROUP_IDS or not members:
+                continue
+            base = str(group.get('name') or '').strip() or f'Group {group_id}'
+            name = base
+            if name.lower() in taken:
+                name = f'{base} (group)'
+            if name.lower() in taken:
+                name = f'{base} (group {group_id})'
+            taken.add(name.lower())
+            groups.append((group, members, name))
+        return groups
 
     @staticmethod
     def is_manual(content: str) -> bool:

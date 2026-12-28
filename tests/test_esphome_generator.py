@@ -19,12 +19,13 @@ class _Loader(yaml.SafeLoader):
 _Loader.add_constructor('!secret', lambda loader, node: f"<secret {loader.construct_scalar(node)}>")
 
 
-def make_generator(lights, tmp):
+def make_generator(lights, tmp, groups=()):
     bridge = types.SimpleNamespace(
         settings={'include_all_lights_entity': True},
         store=types.SimpleNamespace(option=lambda key, default=None: default),
         lights={l['light_id']: l for l in lights},
         controllers=[],
+        groups=list(groups),
     )
     gen = g.ESPHomeConfigGenerator.__new__(g.ESPHomeConfigGenerator)
     gen.bridge, gen.config_dir = bridge, tmp
@@ -47,6 +48,27 @@ class GeneratorTest(unittest.TestCase):
         names = [l['name'] for l in self.parse(gen, {'name': 'c'})['light']]
         self.assertEqual(names, ['Bedroom (1)', 'bedroom (2)', 'All Lights (3)', 'Hall', 'All Lights'])
         self.assertEqual(len(set(n.lower() for n in names)), len(names))
+
+    def test_app_groups(self):
+        groups = [{'group_id': 0, 'name': 'All', 'light_ids': [1, 2, 3, 4]},
+                  {'group_id': 1, 'name': 'Ceiling', 'light_ids': [2, 1, 99]},
+                  {'group_id': 2, 'name': 'Hall', 'light_ids': [3, 4]},
+                  {'group_id': 3, 'name': 'Empty', 'light_ids': []},
+                  {'group_id': 200, 'name': 'Sensors', 'light_ids': [1]}]
+        gen = make_generator([light(1, 'a'), light(2, 'b'), light(3, 'c', 'cct'), light(4, 'hall')], self.tmp, groups)
+        entries = [l for l in self.parse(gen, {'name': 'c'})['light'] if 'group_id' in l]
+        self.assertEqual([(e['group_id'], e['name'], e['light_ids'], e['light_type']) for e in entries],
+                         [(1, 'Ceiling', [1, 2], 'rgbw'), (2, 'Hall (group)', [3, 4], 'rgbcw')])
+        self.assertTrue(all(e['platform'] == 'fastcon' and 'light_id' not in e for e in entries))
+        # A controller with some of the lights gets the groups of those, with those members.
+        entries = [l for l in self.parse(gen, {'name': 'c', 'light_ids': [1]})['light']]
+        self.assertEqual([(e['name'], e.get('light_ids')) for e in entries], [('a', None), ('Ceiling', [1])])
+
+    def test_group_kind(self):
+        self.assertEqual(g.group_kind(['rgb', 'rgb']), 'rgb')
+        self.assertEqual(g.group_kind(['rgb', 'rgbw', 'dimmable']), 'rgbw')
+        self.assertEqual(g.group_kind(['rgbw', 'cct']), 'rgbcw')
+        self.assertEqual(g.group_kind(['cct', 'dimmable']), 'cct')
 
     def test_light_types(self):
         gen = make_generator([light(1, 'a', 'rgbcw'), light(2, 'b', 'cct'), light(3, 'c', 'dimmable')], self.tmp)

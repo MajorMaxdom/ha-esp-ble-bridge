@@ -1098,6 +1098,9 @@ async function importDialog() {
       ? `<label>Mesh <select data-mesh>${p.meshes.map(m => `<option value="${esc(m.id)}" ${m.id === p.mesh_id ? 'selected' : ''}>${esc(m.label)} (${m.lights} lights, key ${esc(m.mesh_key_masked)})</option>`).join('')}</select></label>` : '';
     const skipped = p.skipped.length
       ? `<p class="muted small">Skipped: ${p.skipped.map(s => `${esc(s.name || s.light_id)} (${esc(s.reason)})`).join(', ')}</p>` : '';
+    const appGroups = p.groups.filter(g => g.group_id !== 0 && g.light_ids.length);
+    const groups = appGroups.length
+      ? `<p class="small">Groups: ${appGroups.map(g => `${esc(g.name)} (${g.light_ids.length} lights)`).join(', ')}</p>` : '';
     $('[data-preview]', body).innerHTML = `
       ${meshes}
       <p><strong>${p.lights.length} light(s)</strong>, mesh key ${p.mesh_key_found ? esc(p.mesh_key_masked) : '<span class="muted">not in this file</span>'}
@@ -1106,6 +1109,7 @@ async function importDialog() {
         <tr><th>ID</th><th>Name</th><th>Type</th><th></th></tr>
         ${p.lights.map(l => `<tr><td>${l.light_id}</td><td>${esc(l.name)}</td><td>${esc(l.type_label || l.kind)}</td><td>${l.exists ? '<span class="badge">known</span>' : '<span class="badge ok">new</span>'}</td></tr>`).join('')}
       </table></div>
+      ${groups}
       ${skipped}
       <label class="check"><input type="checkbox" name="replace"> Replace the light list (remove lights that are not in this file)</label>
       <label class="check"><input type="checkbox" name="update_names" checked> Use the app's names for lights I already have</label>`;
