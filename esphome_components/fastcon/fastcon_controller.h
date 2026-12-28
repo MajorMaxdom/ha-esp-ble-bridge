@@ -63,7 +63,7 @@ namespace esphome
 
             // --- groups of the brMesh app ---
             // Every lamp stores the number of the group the app put it in, and one packet reaches all lamps
-            // with that number at the same moment. `light_ids` are the members this controller knows, to
+            // with that number at the same moment. `light_ids` are its lamps, to
             // keep group and single light commands in order.
             void set_group_members(uint8_t group_id, const std::vector<uint8_t> &light_ids);
             void queue_group(uint8_t group_id, const std::vector<uint8_t> &light_data, bool required = false);
@@ -153,6 +153,7 @@ namespace esphome
             bool start_advertising_(const std::vector<uint8_t> &data);
             // True if every lamp that `narrow` reaches is also reached by `wide` (a group or broadcast).
             bool target_covers_(uint32_t wide, uint32_t narrow) const;
+            bool shares_lamps_(uint32_t a, uint32_t b) const;
             // True if a slot that shares lamps with `slot` holds an older command.
             bool must_wait_(const Slot &slot) const;
             // Cuts a submission that a newer command replaces down to what must still be sent.

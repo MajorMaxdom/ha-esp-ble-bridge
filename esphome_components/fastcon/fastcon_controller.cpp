@@ -48,7 +48,7 @@ void FastconController::queue_group(uint8_t group_id, const std::vector<uint8_t>
 bool FastconController::target_covers_(uint32_t wide, uint32_t narrow) const {
   const bool narrow_is_light = narrow >= 1 && narrow <= 255;
   if (wide == TARGET_BROADCAST)
-    return narrow_is_light || narrow >= TARGET_APP_GROUP;
+    return narrow_is_light || narrow == TARGET_GROUPS || narrow >= TARGET_APP_GROUP;
   if (wide < TARGET_APP_GROUP || !narrow_is_light)
     return false;
   for (auto &group : group_members_)
@@ -57,11 +57,18 @@ bool FastconController::target_covers_(uint32_t wide, uint32_t narrow) const {
   return false;
 }
 
+bool FastconController::shares_lamps_(uint32_t a, uint32_t b) const {
+  // Temporary groups are picked by a mask, so they may hold any lamp of an app group.
+  if ((a == TARGET_GROUPS && b >= TARGET_APP_GROUP) || (b == TARGET_GROUPS && a >= TARGET_APP_GROUP))
+    return true;
+  return target_covers_(a, b) || target_covers_(b, a);
+}
+
 bool FastconController::must_wait_(const Slot &slot) const {
   const uint32_t order = slot.submissions.front().order;
   return std::any_of(slots_.begin(), slots_.end(), [&](const Slot &other) {
     return !other.submissions.empty() && other.submissions.front().order < order &&
-           (target_covers_(other.target, slot.target) || target_covers_(slot.target, other.target));
+           shares_lamps_(slot.target, other.target);
   });
 }
 

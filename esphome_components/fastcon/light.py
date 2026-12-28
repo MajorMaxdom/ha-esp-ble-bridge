@@ -23,6 +23,15 @@ CONF_LIGHT_IDS = "light_ids"
 fastcon_ns = cg.esphome_ns.namespace("fastcon")
 FastconLight = fastcon_ns.class_("FastconLight", light.LightOutput, cg.Component)
 
+
+def validate_group(config):
+    if CONF_GROUP_ID in config and not config.get(CONF_LIGHT_IDS):
+        raise cv.Invalid("A group needs light_ids: the IDs of the lamps in it", path=[CONF_LIGHT_IDS])
+    if CONF_GROUP_ID not in config and CONF_LIGHT_IDS in config:
+        raise cv.Invalid("light_ids is only for groups (group_id)", path=[CONF_LIGHT_IDS])
+    return config
+
+
 CONFIG_SCHEMA = cv.All(
     light.BRIGHTNESS_ONLY_LIGHT_SCHEMA
     .extend(
@@ -40,12 +49,13 @@ CONFIG_SCHEMA = cv.All(
     )
     .extend(cv.COMPONENT_SCHEMA),
     cv.has_exactly_one_key(CONF_LIGHT_ID, CONF_GROUP_ID),
+    validate_group,
 )
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_OUTPUT_ID], config.get(CONF_LIGHT_ID, 0))
     if CONF_GROUP_ID in config:
-        cg.add(var.set_group(config[CONF_GROUP_ID], config.get(CONF_LIGHT_IDS, [])))
+        cg.add(var.set_group(config[CONF_GROUP_ID], config[CONF_LIGHT_IDS]))
 
     await cg.register_component(var, config)
     await light.register_light(var, config)

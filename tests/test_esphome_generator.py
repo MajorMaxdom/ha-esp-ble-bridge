@@ -74,9 +74,16 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual([(e['group_id'], e['name'], e['light_ids'], e['light_type']) for e in entries],
                          [(1, 'Ceiling', [1, 2], 'rgbw'), (2, 'Hall (group)', [3, 4], 'rgbcw')])
         self.assertTrue(all(e['platform'] == 'fastcon' and 'light_id' not in e for e in entries))
-        # A controller with some of the lights gets the groups of those, with those members.
+        # A controller with some of the lights gets their groups, with every lamp the group command reaches.
         entries = [l for l in self.parse(gen, {'name': 'c', 'light_ids': [1]})['light']]
-        self.assertEqual([(e['name'], e.get('light_ids')) for e in entries], [('a', None), ('Ceiling', [1])])
+        self.assertEqual([(e['name'], e.get('light_ids')) for e in entries], [('a', None), ('Ceiling', [1, 2])])
+
+    def test_group_names_stay_unique(self):
+        names = ['x', 'x (group)', 'x (group 5)']
+        gen = make_generator([light(i, n) for i, n in enumerate(names, 1)], self.tmp,
+                             [{'group_id': 5, 'name': 'X', 'light_ids': [1]}])
+        names = [l['name'].lower() for l in self.parse(gen, {'name': 'c'})['light']]
+        self.assertEqual(len(set(names)), len(names))
 
     def test_group_kind(self):
         self.assertEqual(g.group_kind(['rgb', 'rgb']), 'rgb')

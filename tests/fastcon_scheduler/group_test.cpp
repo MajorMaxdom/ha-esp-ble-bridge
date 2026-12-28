@@ -142,6 +142,27 @@ int main() {
   assert(sent.size() == 6 && sent[2] == Bytes(24, 0xEE) && sent[3] != Bytes(24, 0xEE));
   sent.clear();
 
+  // Temporary groups: replaced by a broadcast, and an app group command waits for an older one.
+  c.queueCommand(FastconController::TARGET_GROUPS, Bytes(24, 0xAA));
+  run(c, 1);
+  group.set(false);
+  run(c, 3000);
+  assert(sent.size() == 6 && sent[2] == Bytes(24, 0xAA) && sent[3] != Bytes(24, 0xAA));
+  sent.clear();
+  c.queueCommand(FastconController::TARGET_GROUPS, Bytes(24, 0xAA));
+  c.queueCommand(FastconController::TARGET_BROADCAST, Bytes(24, 0xEE));
+  run(c, 3000);
+  assert(sent.size() == 3 && sent[0] == Bytes(24, 0xEE));
+  sent.clear();
+
+  // A lamp on another controller may be off, so the power command always goes along.
+  c.set_repeats(1);
+  Lamp split(c, 0, 4, {1, 50});
+  split.set(true);
+  take(c);
+  split.set(true, 0, 1, 0);
+  assert(take(c) == "432aa80480 932aa804ff0000ff ");
+
   // Dimmable lamps: one brightness byte. Clearing the pairing packets keeps group commands.
   Lamp dim(c, 0, 3, {9}, 2);
   c.set_repeats(1);

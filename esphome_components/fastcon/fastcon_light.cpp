@@ -81,8 +81,10 @@ void FastconLight::write_group_(light::LightState *state, const std::vector<uint
   bool all_on = this->group_on_ && this->seen_all_off_ == this->controller_->get_all_off_count();
   for (uint8_t id : this->member_ids_) {
     auto *member = this->controller_->find_light(id);
-    if (member == nullptr)
+    if (member == nullptr) {
+      all_on = false;  // on another controller: it may be off, so send the power command to be safe
       continue;
+    }
     members.push_back(member);
     all_on = all_on && member->remote_values.is_on();
   }

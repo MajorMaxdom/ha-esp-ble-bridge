@@ -8,6 +8,7 @@ import os
 import secrets as pysecrets
 import shutil
 import string
+import threading
 from logging import getLogger
 from typing import Dict, List, Tuple
 
@@ -51,6 +52,10 @@ def group_kind(kinds) -> str:
 
 def light_kind(light: Dict) -> str:
     return light.get('kind') or ('rgbcw' if light.get('supports_cwww') else 'rgbw')
+
+
+# Serializes reading the lights and writing the YAMLs: imports and controller changes can run at once.
+_write_lock = threading.RLock()
 
 
 class Secret(str):
@@ -256,23 +261,26 @@ class ESPHomeConfigGenerator:
     def controller_groups(self, controller: Dict) -> List[Tuple[Dict, List[Dict], str]]:
         """(group, its lights, entity name) for the BRMesh app's groups with lights on this controller.
 
+        The lights include the group's lights on other controllers, which the command reaches too.
         The lamps store their group number themselves, so only groups from the app's export work.
         """
         pairs = self.controller_lights(controller)
-        lights = {light['light_id']: light for light, _ in pairs}
+        own = {light['light_id'] for light, _ in pairs}
         taken = {name.lower() for _, name in pairs} | {ALL_LIGHTS_NAME.lower()}
         groups = []
         for group in self.br.groups:
             group_id = group.get('group_id')
-            members = [lights[i] for i in sorted(set(group.get('light_ids') or [])) if i in lights]
-            if group_id not in APP_GROUP_IDS or not members:
+            members = [self.br.lights[i] for i in sorted(set(group.get('light_ids') or [])) if i in self.br.lights]
+            if group_id not in APP_GROUP_IDS or not any(light['light_id'] in own for light in members):
                 continue
             base = str(group.get('name') or '').strip() or f'Group {group_id}'
             name = base
             if name.lower() in taken:
                 name = f'{base} (group)'
-            if name.lower() in taken:
-                name = f'{base} (group {group_id})'
+            suffix = f'group {group_id}'
+            while name.lower() in taken:
+                name = f'{base} ({suffix})'
+                suffix += "'"
             taken.add(name.lower())
             groups.append((group, members, name))
         return groups
@@ -285,6 +293,10 @@ class ESPHomeConfigGenerator:
         return os.path.join(self.config_dir, controller_slug(controller['name']) + '.yaml')
 
     def _write(self, controller: Dict, force: bool) -> Dict:
+        with _write_lock:
+            return self._write_locked(controller, force)
+
+    def _write_locked(self, controller: Dict, force: bool) -> Dict:
         path = self.config_path(controller)
         new = self.generate_controller_config(controller)
         old = None
@@ -310,11 +322,12 @@ class ESPHomeConfigGenerator:
         reinstalled) is replaced: it would be built with old lights. Any other file is left alone.
         """
         path = self.config_path(controller)
-        ours = False
-        if os.path.exists(path):
-            with open(path) as f:
-                ours = f.read().startswith(GENERATED_HEADER)
-        return self._write(controller, force=ours)
+        with _write_lock:
+            ours = False
+            if os.path.exists(path):
+                with open(path) as f:
+                    ours = f.read().startswith(GENERATED_HEADER)
+            return self._write(controller, force=ours)
 
     def generate_all_configs(self, force: bool = False) -> Dict[str, Dict]:
         """Write every controller's YAML, by controller name.

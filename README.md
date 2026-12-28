@@ -105,9 +105,11 @@ start pairing over from scratch.
 
 **Groups:** the lamps store which group of the BRMesh app they are in, so create and change groups in the app,
 then export and import again and click **⚡ Install** on each controller. A lamp is in one group at most. The
-"All" group of the app is the **All Lights** entity. Use the group's entity in Home Assistant rather than a Home
-Assistant light group, which sends one command per lamp. Switching a group updates its lights in Home Assistant; switching
-its lights one by one does not change the state shown for the group.
+"All" group of the app is the **All Lights** entity (with two or more lights). Use the group's entity in Home
+Assistant rather than a Home Assistant light group, which sends one command per lamp. Switching a group updates its
+lights in Home Assistant; switching its lights one by one does not change the state shown for the group. Controllers
+do not know about each other's commands: if a group's lights are split over several controllers, its command
+reaches all of them, but only the lights on the controller you used show the new state.
 
 When you add, rename or remove lights later, import a new export, pair them, or edit the lights in the add-on,
 then click **⚡ Install** on each controller again.
