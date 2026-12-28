@@ -16,6 +16,8 @@ controller. If you have not imported your export since version 0.60.0, import it
   The import preview lists the groups.
 
 ### Fixed
+- Creating a controller with the name of an earlier one (e.g. after reinstalling the add-on) kept the old
+  generated YAML, so its firmware was built with the old lights. Files the add-on did not generate are still kept.
 - A command to all lamps is no longer undone by repeats of an older command to a single lamp, and a command to
   a single lamp is no longer undone by repeats of an older one to all lamps.
 
